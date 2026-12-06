@@ -1,0 +1,187 @@
+---
+const apiBase = (import.meta.env.PUBLIC_AUTH_API_URL ?? 'http://localhost:8787').replace(/\/$/, '');
+---
+
+<!doctype html>
+<html lang="ko">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>계정 보안 설정 | DanBi</title>
+		<style>
+			:root { font-family: system-ui, sans-serif; color: #25302a; background: #f7f8f5; }
+			* { box-sizing: border-box; }
+			body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px; }
+			main { width: min(100%, 440px); padding: 32px; background: white; border: 1px solid #e3e8e1; border-radius: 20px; box-shadow: 0 16px 44px #23332210; }
+			a { color: #26734d; }
+			h1 { margin: 20px 0 8px; }
+			p { color: #65716a; line-height: 1.6; }
+			form { display: grid; gap: 16px; margin-top: 24px; }
+			label { display: grid; gap: 7px; font-weight: 650; }
+			input, button { min-height: 46px; padding: 10px 12px; border-radius: 10px; font: inherit; }
+			input { border: 1px solid #cbd5cc; }
+			button { border: 0; background: #28734e; color: white; font-weight: 700; cursor: pointer; }
+			button:disabled { opacity: .7; cursor: wait; }
+			.notice { min-height: 24px; margin: 0; color: #8b2f27; }
+			[hidden] { display: none !important; }
+		</style>
+	</head>
+	<body>
+		<main data-auth-api={apiBase}>
+			<a href="/" aria-label="DanBi 홈">DanBi</a>
+			<h1>계정 보안 설정</h1>
+			<p data-session-message role="status" aria-live="polite">로그인 상태를 확인하고 있습니다.</p>
+			<p data-current-email></p>
+			<button type="button" data-sign-out hidden>로그아웃</button>
+			<button type="button" data-send-verification hidden>현재 이메일 검증 링크 보내기</button>
+			<p class="notice" data-verification-message role="status" aria-live="polite"></p>
+			<form data-change-email-form hidden>
+				<label>새 이메일 주소
+					<input name="newEmail" type="email" autocomplete="email" required maxlength="254" />
+				</label>
+				<p class="notice" data-change-message role="status" aria-live="polite"></p>
+				<button type="submit">이메일 변경 링크 보내기</button>
+			</form>
+			<form data-change-password-form hidden>
+				<label>현재 비밀번호
+					<input name="currentPassword" type="password" autocomplete="current-password" required minlength="8" maxlength="128" />
+				</label>
+				<label>새 비밀번호
+					<input name="newPassword" type="password" autocomplete="new-password" required minlength="8" maxlength="128" />
+				</label>
+				<label>새 비밀번호 확인
+					<input name="confirmPassword" type="password" autocomplete="new-password" required minlength="8" maxlength="128" />
+				</label>
+				<p class="notice" data-password-message role="status" aria-live="polite"></p>
+				<button type="submit">비밀번호 변경</button>
+			</form>
+			<p><a href="/login">로그인 화면</a></p>
+		</main>
+		<script>
+			const root = document.querySelector<HTMLElement>('[data-auth-api]')!;
+			const apiBase = root.dataset.authApi ?? '';
+			const sessionMessage = document.querySelector<HTMLParagraphElement>('[data-session-message]')!;
+			const currentEmail = document.querySelector<HTMLParagraphElement>('[data-current-email]')!;
+			const verificationButton = document.querySelector<HTMLButtonElement>('[data-send-verification]')!;
+			const verificationMessage = document.querySelector<HTMLParagraphElement>('[data-verification-message]')!;
+			const form = document.querySelector<HTMLFormElement>('[data-change-email-form]')!;
+			const changeMessage = document.querySelector<HTMLParagraphElement>('[data-change-message]')!;
+			const passwordForm = document.querySelector<HTMLFormElement>('[data-change-password-form]')!;
+			const passwordMessage = document.querySelector<HTMLParagraphElement>('[data-password-message]')!;
+			const signOutButton = document.querySelector<HTMLButtonElement>('[data-sign-out]')!;
+			const params = new URLSearchParams(window.location.search);
+			let signedInEmail = '';
+
+			try {
+				const response = await fetch(`${apiBase}/api/account/me`, { credentials: 'include' });
+				const session = response.ok ? await response.json() as { user?: { email?: string; emailVerified?: boolean } } | null : null;
+				if (!session?.user?.email) {
+					sessionMessage.textContent = '이메일 변경은 로그인 후 이용할 수 있습니다.';
+				} else {
+					signedInEmail = session.user.email;
+					if (session.user.emailVerified) {
+						sessionMessage.textContent = params.has('emailVerified')
+							? '이메일 검증이 완료되었습니다.'
+							: '현재 이메일이 검증되었습니다.';
+					} else {
+						sessionMessage.textContent = params.has('emailChanged')
+							? '이메일 변경은 반영되었습니다. 현재 주소의 소유권 확인을 완료해 주세요.'
+							: '현재 이메일 검증이 필요합니다.';
+						verificationButton.hidden = false;
+					}
+					currentEmail.textContent = session.user.email;
+					form.hidden = false;
+					passwordForm.hidden = false;
+					signOutButton.hidden = false;
+				}
+			} catch {
+				sessionMessage.textContent = '인증 서버에 연결할 수 없습니다.';
+			}
+
+			verificationButton.addEventListener('click', async () => {
+				verificationButton.disabled = true;
+				verificationMessage.textContent = '';
+				try {
+					const response = await fetch(`${apiBase}/api/auth/send-verification-email`, {
+						method: 'POST',
+						credentials: 'include',
+						headers: { 'Content-Type': 'application/json' },
+						body: JSON.stringify({
+							email: signedInEmail,
+							callbackURL: `${window.location.origin}/account/security?emailVerified=1`,
+						}),
+					});
+					if (!response.ok) throw new Error('verification_email_failed');
+					verificationMessage.textContent = '검증 링크를 보냈습니다. Wrangler 터미널에서 최신 링크를 열어 주세요.';
+				} catch {
+					verificationMessage.textContent = '검증 메일을 요청하지 못했습니다. 로그인 상태를 확인하고 다시 시도해 주세요.';
+				} finally {
+					verificationButton.disabled = false;
+				}
+			});
+
+			form.addEventListener('submit', async (event) => {
+				event.preventDefault();
+				const button = form.querySelector<HTMLButtonElement>('button')!;
+				const newEmail = String(new FormData(form).get('newEmail') ?? '').trim();
+				button.disabled = true;
+				changeMessage.textContent = '';
+				try {
+					const response = await fetch(`${apiBase}/api/auth/change-email`, {
+						method: 'POST',
+						credentials: 'include',
+						headers: { 'Content-Type': 'application/json' },
+						body: JSON.stringify({
+							newEmail,
+							callbackURL: `${window.location.origin}/account/security?emailChanged=1`,
+						}),
+					});
+					if (!response.ok) throw new Error('change_email_failed');
+					changeMessage.textContent = '이메일 확인 링크를 보냈습니다. 안내에 따라 확인을 마치면 주소가 변경됩니다.';
+				} catch {
+					changeMessage.textContent = '요청을 처리하지 못했습니다. 로그인 상태와 새 이메일 주소를 확인해 주세요.';
+				} finally {
+					button.disabled = false;
+				}
+			});
+
+			passwordForm.addEventListener('submit', async (event) => {
+				event.preventDefault();
+				const button = passwordForm.querySelector<HTMLButtonElement>('button')!;
+				const values = Object.fromEntries(new FormData(passwordForm).entries());
+				passwordMessage.textContent = '';
+				if (values.newPassword !== values.confirmPassword) {
+					passwordMessage.textContent = '새 비밀번호가 서로 일치하지 않습니다.';
+					return;
+				}
+				button.disabled = true;
+				try {
+					const response = await fetch(`${apiBase}/api/auth/change-password`, {
+						method: 'POST', credentials: 'include',
+						headers: { 'Content-Type': 'application/json' },
+						body: JSON.stringify({ currentPassword: values.currentPassword, newPassword: values.newPassword, revokeOtherSessions: true }),
+					});
+					if (!response.ok) throw new Error('password_change_failed');
+					passwordForm.reset();
+					passwordMessage.textContent = '비밀번호를 변경했습니다. 다른 기기의 로그인은 해제되었습니다.';
+				} catch {
+					passwordMessage.textContent = '비밀번호를 변경하지 못했습니다. 현재 비밀번호를 확인해 주세요.';
+				} finally {
+					button.disabled = false;
+				}
+			});
+
+			signOutButton.addEventListener('click', async () => {
+				signOutButton.disabled = true;
+				try {
+					const response = await fetch(`${apiBase}/api/auth/sign-out`, { method: 'POST', credentials: 'include' });
+					if (!response.ok) throw new Error('sign_out_failed');
+					window.location.assign('/login');
+				} catch {
+					sessionMessage.textContent = '로그아웃을 처리하지 못했습니다. 잠시 후 다시 시도해 주세요.';
+					signOutButton.disabled = false;
+				}
+			});
+		</script>
+	</body>
+</html>

@@ -8,6 +8,10 @@ astro dev --background
 
 Manage the background server with `astro dev stop`, `astro dev status`, and `astro dev logs`.
 
+## DanBi project records
+
+Before project work, read `PROJECT_CONTEXT.md`. Keep preflight findings, plans, architecture decisions, rules, and completed steps in that file with a date and status so work can resume on another computer. Update `README.md` or this file when setup or contribution instructions change. Preserve unrelated user changes.
+
 ## Documentation
 
 Full documentation: https://docs.astro.build
